@@ -1,0 +1,7 @@
+{
+  "name": "KidoSport - 幼儿运动发展分析系统",
+  "description": "一个专为幼儿园设计的运动数据分析与教学方案生成系统，支持批量数据导入、雷达图评估及AI个性化游戏推荐。",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
