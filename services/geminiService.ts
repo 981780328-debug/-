@@ -27,7 +27,6 @@ export const parseStandardFromContent = async (content: string, fileName: string
       contents: prompt,
       config: { 
         responseMimeType: "application/json",
-        // 使用 responseSchema 确保输出结构与 EvaluationStandard 类型对齐
         responseSchema: {
           type: Type.OBJECT,
           properties: {
@@ -86,7 +85,6 @@ export const extractDataFromImage = async (base64Data: string, mimeType: string,
     姓名 性别 出生日期 班级 年级 指标1分数 指标2分数 ...
   `;
 
-  // 修正多模态输入结构，遵循 contents: { parts: [...] } 规范
   const response = await ai.models.generateContent({
     model: "gemini-3-flash-preview",
     contents: {
@@ -97,6 +95,45 @@ export const extractDataFromImage = async (base64Data: string, mimeType: string,
     }
   });
   return response.text || "";
+};
+
+/**
+ * 视频动作分析：通过分析视频中的运动表现，自动生成评估数据
+ */
+export const extractDataFromVideo = async (base64Data: string, mimeType: string, activeStandard: EvaluationStandard) => {
+  const metricDescriptions = activeStandard.metrics.map(m => `${m.label}(单位:${m.unit}, 指标描述:${m.description})`).join(", ");
+  const prompt = `
+    你是一名资深的幼儿运动评估专家。请仔细观察这段幼儿运动视频。
+    
+    你需要根据以下《3-6岁儿童学习与发展指南》定义的指标，对视频中幼儿的表现进行量化评估：
+    ${metricDescriptions}
+    
+    任务：
+    1. 识别视频中的幼儿（如果无法确定姓名，请按“幼儿1”、“幼儿2”编号）。
+    2. 估算各项指标的具体数值。例如：如果是“跳(立定跳远)”，根据比例尺或参考物估算厘米数；如果是“跑”，估算秒数；如果是“行走(分)”，根据协调性打分。
+    3. 尽量填满所有指标，无法观测的请通过动作表现进行专业预估。
+    
+    输出格式要求（纯文本，每行一条数据，空格分隔）：
+    姓名 性别(男/女) 出生日期(2020-01-01) 班级 年级 指标1数值 指标2数值 ...
+    
+    注意：输出结果必须只有纯数据行，不要有任何解释性文字。
+  `;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: "gemini-3-pro-preview", // 视频分析需要更强的逻辑推理能力
+      contents: {
+        parts: [
+          { inlineData: { data: base64Data, mimeType } },
+          { text: prompt }
+        ]
+      }
+    });
+    return response.text || "";
+  } catch (error) {
+    console.error("视频分析失败:", error);
+    throw new Error("AI 视频分析超时或失败，请检查视频格式和大小。");
+  }
 };
 
 export interface IndividualReportResponse {
@@ -113,7 +150,7 @@ export interface IndividualReportResponse {
 }
 
 /**
- * 个体报告：根据 activeStandard 的阈值定义进行逻辑推理，使用 Pro 模型进行复杂分析
+ * 个体报告生成
  */
 export const generateIndividualReport = async (student: Student, record: ObservationRecord, activeStandard: EvaluationStandard): Promise<IndividualReportResponse> => {
   const standardContext = JSON.stringify(activeStandard.metrics);
@@ -173,7 +210,7 @@ export const generateIndividualReport = async (student: Student, record: Observa
 };
 
 /**
- * 班级报告：分析群体与标准的偏差，使用 Pro 模型进行复杂逻辑推理
+ * 班级报告生成
  */
 export const generateClassReport = async (className: string, avgMetrics: Record<string, number>, activeStandard: EvaluationStandard) => {
   const standardContext = JSON.stringify(activeStandard.metrics);
@@ -213,8 +250,7 @@ export const generateClassReport = async (className: string, avgMetrics: Record<
 };
 
 /**
- * 方案库：根据具体指标推荐游戏
- * 修补 LibraryView.tsx 报错：添加缺失的 getRecommendedGames 导出函数
+ * 方案库推荐
  */
 export const getRecommendedGames = async (category: string) => {
   const prompt = `

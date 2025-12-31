@@ -1,7 +1,7 @@
 
 import React, { useState, useRef } from 'react';
 import { Student, ObservationRecord, EvaluationStandard, Gender, Grade } from '../types';
-import { extractDataFromImage } from '../services/geminiService';
+import { extractDataFromImage, extractDataFromVideo } from '../services/geminiService';
 
 interface Props {
   onImport: (students: Student[], records: ObservationRecord[]) => void;
@@ -20,7 +20,8 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
   const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
   const [isValidating, setIsValidating] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
 
   const handleDownloadTemplate = () => {
     const headers = ['姓名', '性别', '出生日期', '班级', '年级', ...activeStandard.metrics.map(m => m.label)];
@@ -49,6 +50,35 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
         setImportStatus("AI 已成功提取图片数据，请核对后提交。");
       } catch (err) {
         setImportStatus("图像识别失败，请尝试重新拍照或手动输入。");
+      } finally {
+        setIsScanning(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 检查文件大小，建议控制在 20MB 以内以保证识别速度
+    if (file.size > 25 * 1024 * 1024) {
+      alert("视频文件过大，建议上传 20MB 以内的短视频以获得最佳识别体验。");
+      return;
+    }
+
+    setIsScanning(true);
+    setImportStatus("正在分析视频中的运动表现，请稍候...");
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const base64 = (event.target?.result as string).split(',')[1];
+      try {
+        const extractedText = await extractDataFromVideo(base64, file.type, activeStandard);
+        setPastedData(prev => (prev ? prev + '\n' + extractedText : extractedText));
+        setImportStatus("AI 已完成动作分析并提取评估数据，请核对。");
+      } catch (err: any) {
+        setImportStatus(`视频识别失败：${err.message}`);
       } finally {
         setIsScanning(false);
       }
@@ -135,20 +165,28 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
       <div className="bg-indigo-600 rounded-[40px] p-10 text-white shadow-2xl flex flex-col md:flex-row items-center justify-between gap-8 relative overflow-hidden">
         <div className="relative z-10 space-y-2">
           <h3 className="text-3xl font-black tracking-tight leading-none">批量导入幼儿运动数据</h3>
-          <p className="text-indigo-100 font-medium text-sm">支持文本粘贴或图片 AI 识别归档。</p>
+          <p className="text-indigo-100 font-medium text-sm">支持文本粘贴、图片识别或视频 AI 动作捕捉归档。</p>
         </div>
-        <div className="relative z-10 flex gap-4">
+        <div className="relative z-10 flex flex-wrap gap-4 justify-center">
            <button 
-             onClick={() => fileInputRef.current?.click()}
-             className="bg-white text-indigo-600 px-8 py-4 rounded-2xl font-black shadow-lg hover:bg-slate-50 transition flex items-center gap-3"
+             onClick={() => imageInputRef.current?.click()}
+             className="bg-white text-indigo-600 px-6 py-4 rounded-2xl font-black shadow-lg hover:bg-slate-50 transition flex items-center gap-2 text-sm"
            >
-             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-             拍照识别
+             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+             拍照识别表格
            </button>
-           <input type="file" ref={fileInputRef} hidden accept="image/*" onChange={handleImageUpload} />
+           <button 
+             onClick={() => videoInputRef.current?.click()}
+             className="bg-indigo-900 text-white px-6 py-4 rounded-2xl font-black shadow-lg hover:bg-black transition flex items-center gap-2 text-sm"
+           >
+             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>
+             视频 AI 分析
+           </button>
+           <input type="file" ref={imageInputRef} hidden accept="image/*" onChange={handleImageUpload} />
+           <input type="file" ref={videoInputRef} hidden accept="video/mp4,video/quicktime,video/x-msvideo" onChange={handleVideoUpload} />
            <button 
              onClick={handleDownloadTemplate}
-             className="bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-8 py-4 rounded-2xl font-black border border-white/20 transition"
+             className="bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-6 py-4 rounded-2xl font-black border border-white/20 transition text-sm"
            >
              下载模板
            </button>
@@ -165,7 +203,7 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
             {isScanning && (
                <div className="flex items-center gap-2 px-3 py-1 bg-indigo-100 text-indigo-600 rounded-full">
                   <div className="w-2 h-2 bg-indigo-600 rounded-full animate-ping"></div>
-                  <span className="text-[10px] font-black uppercase tracking-widest">AI 正在阅读图片...</span>
+                  <span className="text-[10px] font-black uppercase tracking-widest">AI 正在进行深度视觉审计...</span>
                </div>
             )}
           </div>
@@ -177,16 +215,19 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
         </div>
         <div className="p-8 space-y-6 relative">
           {isScanning && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/40 backdrop-blur-sm">
-               <div className="bg-slate-900 text-white px-8 py-4 rounded-2xl shadow-2xl flex items-center gap-4">
-                  <div className="w-5 h-5 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
-                  <span className="font-black uppercase tracking-widest text-xs">正在分析视觉结构</span>
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/40 backdrop-blur-sm">
+               <div className="bg-slate-900 text-white px-8 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-4">
+                  <div className="w-8 h-8 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+                  <div className="text-center">
+                    <p className="font-black uppercase tracking-widest text-xs mb-1">正在处理多媒体流</p>
+                    <p className="text-[10px] text-slate-400">大模型正在解析幼儿动作姿态...</p>
+                  </div>
                </div>
             </div>
           )}
           <textarea 
             className="w-full h-56 p-6 bg-slate-50 rounded-3xl border-none focus:ring-2 focus:ring-indigo-500 outline-none transition font-mono text-sm leading-relaxed"
-            placeholder={`支持图片自动识别。或手动粘贴数据：&#10;张小五  男  2020-01-01  小一班  小班  ${activeStandard.metrics.map(m => m.thresholds.pass).join('  ')}`}
+            placeholder={`支持图片及视频自动识别。或手动粘贴数据：&#10;张小五  男  2020-01-01  小一班  小班  ${activeStandard.metrics.map(m => m.thresholds.pass).join('  ')}`}
             value={pastedData}
             onChange={(e) => setPastedData(e.target.value)}
           />
@@ -199,7 +240,7 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
             {isValidating ? (
               <>
                 <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                执行深度逻辑核审计...
+                执行数据完整性校验...
               </>
             ) : '校验并提交识别结果'}
           </button>
@@ -228,9 +269,9 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
       {importStatus && !validationErrors.length && (
         <div className="bg-indigo-50 border border-indigo-100 rounded-[32px] p-10 flex items-center gap-8 text-indigo-900 animate-in fade-in slide-in-from-bottom-4 shadow-xl shadow-indigo-500/5">
            <div className="w-16 h-16 bg-indigo-500 rounded-3xl flex items-center justify-center text-white text-3xl shadow-lg shadow-indigo-200">✨</div>
-           <div>
+           <div className="flex-1">
               <p className="font-black text-2xl tracking-tight">{importStatus}</p>
-              <p className="text-indigo-600 font-medium">AI 已自动匹配表头与测评指标，您可以继续上传更多照片。</p>
+              <p className="text-indigo-600 font-medium">AI 已自动匹配表头或视频动作。您可以修改预览区文本，确认无误后点击下方按钮提交。</p>
            </div>
         </div>
       )}
