@@ -1,0 +1,48 @@
+
+@media print {
+  @page {
+    margin: 1.5cm;
+    size: auto;
+  }
+  body {
+    background-color: white !important;
+    color: black !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  .print\:block {
+    display: block !important;
+  }
+  .print\:shadow-none {
+    shadow: none !important;
+    box-shadow: none !important;
+  }
+  .print\:border-none {
+    border: none !important;
+  }
+  .print\:p-0 {
+    padding: 0 !important;
+  }
+  .print\:m-0 {
+    margin: 0 !important;
+  }
+  .print\:break-inside-avoid {
+    break-inside: avoid;
+  }
+  .print\:text-black {
+    color: black !important;
+  }
+  /* Ensure charts and images are visible */
+  canvas, svg {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  /* Force background colors to print */
+  .bg-slate-50, .bg-indigo-50, .bg-emerald-50, .bg-amber-50, .bg-rose-50 {
+    background-color: transparent !important;
+    border: 1px solid #e2e8f0 !important;
+  }
+}

@@ -3,28 +3,26 @@ import React from 'react';
 import { EvaluationStandard } from './types';
 
 export const DEFAULT_STANDARD: EvaluationStandard = {
-  id: 'std-36-guide-health-v2',
-  name: '3-6岁指南-健康领域标准(2024)',
-  version: '2.0',
+  id: 'std-outdoor-loop-v1',
+  name: '户外大循环（体能）分层评估标准',
+  version: '1.0',
   metrics: [
-    // 粗大动作 (Gross Motor)
-    { key: 'walk', label: '走(协调/姿态)', unit: '分', icon: '🚶', description: '评估行走时的步态稳健度与上下肢协调性', thresholds: { excellent: 5, pass: 3 } },
-    { key: 'run', label: '跑(10米/20米)', unit: '秒', icon: '🏃', description: '评估位移速度与爆发力（用时越短越好）', thresholds: { excellent: 3.5, pass: 5.5 } },
-    { key: 'jump', label: '跳(立定跳远)', unit: '厘米', icon: '🚀', description: '评估下肢爆发力与动作协调', thresholds: { excellent: 130, pass: 80 } },
-    { key: 'balance', label: '平衡(单脚站立)', unit: '秒', icon: '⚖️', description: '评估前庭平衡机能与身体稳定性', thresholds: { excellent: 20, pass: 5 } },
-    { key: 'throw', label: '投掷(网球远投)', unit: '米', icon: '⚾', description: '评估上肢力量与投掷动作规范', thresholds: { excellent: 8, pass: 4 } },
-    { key: 'climb', label: '攀爬(综合表现)', unit: '分', icon: '🧗', description: '评估全身协调与克服重力的能力', thresholds: { excellent: 5, pass: 3 } },
+    // 平衡能力
+    { key: 'balance_5m', label: '5M平衡木行走', unit: '秒', icon: '⚖️', description: '评估在5M平衡木上行走的用时（用时越短越好）', thresholds: { excellent: 10, pass: 20 } },
     
-    // 精细动作 (Fine Motor)
-    { key: 'handEye', label: '手眼协调(穿珠/投准)', unit: '分', icon: '🎯', description: '评估视觉与手部动作的精准配合', thresholds: { excellent: 5, pass: 3 } },
-    { key: 'grip', label: '抓握能力(握力)', unit: '公斤', icon: '✊', description: '评估手部小肌肉群力量', thresholds: { excellent: 12, pass: 6 } },
-    { key: 'toolUse', label: '工具使用(剪纸/筷子)', unit: '分', icon: '✂️', description: '评估精细肌肉控制与工具操作技巧', thresholds: { excellent: 5, pass: 3 } },
-
-    // 身体素质 (Physical Fitness)
-    { key: 'strength', label: '力量(仰卧起坐)', unit: '个', icon: '🏋️', description: '评估躯干核心肌肉耐力', thresholds: { excellent: 15, pass: 5 } },
-    { key: 'speed', label: '速度(折返跑)', unit: '秒', icon: '⚡', description: '评估身体变向与神经反射速度', thresholds: { excellent: 12, pass: 18 } },
-    { key: 'endurance', label: '耐力(持久跑)', unit: '分', icon: '💓', description: '评估心肺功能与意志品质', thresholds: { excellent: 5, pass: 3 } },
-    { key: 'flexibility', label: '柔韧性(体前屈)', unit: '厘米', icon: '🧘', description: '评估肌肉、韧带及关节的伸展性', thresholds: { excellent: 15, pass: 5 } }
+    // 协调能力
+    { key: 'throw_sandbag', label: '沙包投掷(向前)', unit: '米', icon: '⚾', description: '评估上肢力量与投掷动作协调性', thresholds: { excellent: 4, pass: 2 } },
+    { key: 'climb_2m', label: '2M高攀爬架上下', unit: '秒', icon: '🧗', description: '评估全身协调与克服重力的能力（用时越短越好）', thresholds: { excellent: 15, pass: 30 } },
+    
+    // 灵敏度
+    { key: 'shuttle_run_10m', label: '10M折返跑', unit: '秒', icon: '⚡', description: '评估身体变向与神经反射速度（用时越短越好）', thresholds: { excellent: 7.5, pass: 12 } },
+    { key: 'jump_obstacle_5m', label: '5M障碍物跳跃', unit: '秒', icon: '🚀', description: '评估连续跳跃与躲避障碍的灵敏度（用时越短越好）', thresholds: { excellent: 10, pass: 20 } },
+    
+    // 肌肉力量
+    { key: 'standing_jump', label: '立定跳远', unit: '米', icon: '🦘', description: '评估下肢爆发力与动作协调', thresholds: { excellent: 0.8, pass: 0.4 } },
+    { key: 'hang_time', label: '悬垂时长', unit: '秒', icon: '✊', description: '评估上肢及手部握力持久度', thresholds: { excellent: 20, pass: 10 } },
+    { key: 'plank_time', label: '平板撑时长', unit: '秒', icon: '🏋️', description: '评估躯干核心肌肉耐力', thresholds: { excellent: 15, pass: 5 } },
+    { key: 'grip_strength', label: '握力', unit: 'kg', icon: '💪', description: '评估手部小肌肉群绝对力量', thresholds: { excellent: 10, pass: 5 } }
   ]
 };
 

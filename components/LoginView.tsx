@@ -1,24 +1,39 @@
 
 import React, { useState } from 'react';
-import { User } from '../types';
+import { api } from '../src/api';
 
 interface Props {
-  users: User[];
-  onLogin: (user: User) => void;
+  onLoginSuccess: (data: any) => void;
 }
 
-const LoginView: React.FC<Props> = ({ users, onLogin }) => {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+const LoginView: React.FC<Props> = ({ onLoginSuccess }) => {
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    const user = users.find(u => u.username === username && u.password === password);
-    if (user) {
-      onLogin(user);
-    } else {
-      setError('账号或密码错误，请联系系统管理员。');
+    if (!email || !password) {
+      setError('请输入账号和密码');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      let data;
+      if (isRegistering) {
+        data = await api.auth.register({ email, password });
+      } else {
+        data = await api.auth.login({ email, password });
+      }
+      onLoginSuccess(data);
+    } catch (err: any) {
+      console.error(err);
+      setError((isRegistering ? '注册失败：' : '登录失败：') + (err.message || ''));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -43,63 +58,70 @@ const LoginView: React.FC<Props> = ({ users, onLogin }) => {
             </p>
           </div>
           <div className="relative z-10 text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em]">
-            &copy; 2024 KidoSport Analytics Engine
+            &copy; 2026 KidoSport Analytics Engine
           </div>
         </div>
 
         {/* 右侧：登录表单区 */}
         <div className="p-12 flex flex-col justify-center">
           <div className="mb-10 text-center lg:text-left">
-            <h2 className="text-3xl font-black text-slate-800 tracking-tight mb-2">管理员/教师登录</h2>
-            <p className="text-slate-400 text-sm font-medium">输入账号密码开启数字化评估之旅</p>
+            <h2 className="text-3xl font-black text-slate-800 tracking-tight mb-2">
+              {isRegistering ? '注册账号' : '系统登录'}
+            </h2>
+            <p className="text-slate-400 text-sm font-medium">
+              {isRegistering ? '创建新账号以使用系统' : '使用账号或邮箱安全登录'}
+            </p>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-6">
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">登录账号</label>
-              <input 
-                type="text" 
-                autoComplete="username"
-                className="w-full p-4 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none transition font-medium"
-                placeholder="请输入用户名"
-                value={username}
-                onChange={(e) => { setUsername(e.target.value); setError(''); }}
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">访问密码</label>
-              <input 
-                type="password" 
-                autoComplete="current-password"
-                className="w-full p-4 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none transition font-medium"
-                placeholder="请输入密码"
-                value={password}
-                onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                required
-              />
-            </div>
-
+          <div className="space-y-6">
             {error && (
               <div className="p-4 bg-rose-50 text-rose-600 rounded-2xl text-xs font-bold border border-rose-100 animate-in fade-in slide-in-from-top-2">
                 ⚠️ {error}
               </div>
             )}
 
-            <button 
-              type="submit"
-              className="w-full bg-slate-900 hover:bg-indigo-600 text-white py-5 rounded-3xl font-black shadow-xl shadow-indigo-100 transition-all duration-300 transform hover:-translate-y-1 active:scale-95"
-            >
-              立即进入系统
-            </button>
-          </form>
+            <form onSubmit={handleEmailAuth} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">账号 / 邮箱</label>
+                <input 
+                  type="text" 
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 text-slate-900 px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                  placeholder="请输入登录账号"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">密码</label>
+                <input 
+                  type="password" 
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 text-slate-900 px-4 py-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                  placeholder="••••••••"
+                  required
+                />
+              </div>
+              <button 
+                type="submit"
+                disabled={loading}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-4 rounded-2xl font-black shadow-lg shadow-indigo-600/30 transition-all duration-300 transform hover:-translate-y-1 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                ) : null}
+                {loading ? '处理中...' : (isRegistering ? '注册' : '登录')}
+              </button>
+            </form>
 
-          <div className="mt-12 pt-8 border-t border-slate-100 flex flex-col items-center gap-2">
-            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">测试预览账号 (用户名/密码)</p>
-            <div className="flex gap-2">
-              <span className="text-[9px] bg-slate-100 px-2 py-1 rounded-full font-mono text-slate-600">系统总管 / 123456</span>
-              <span className="text-[9px] bg-slate-100 px-2 py-1 rounded-full font-mono text-slate-600">张老师 / 123456</span>
+            <div className="text-center mt-6">
+              <button 
+                onClick={() => setIsRegistering(!isRegistering)}
+                className="text-indigo-600 hover:text-indigo-800 text-sm font-bold transition-colors"
+              >
+                {isRegistering ? '已有账号？返回登录' : '没有账号？点击注册'}
+              </button>
             </div>
           </div>
         </div>

@@ -9,20 +9,18 @@ interface Props {
 
 const StudentDirectoryView: React.FC<Props> = ({ students, onSelectStudent }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [gradeFilter, setGradeFilter] = useState('全部');
   const [sortBy, setSortBy] = useState<'name' | 'birthDate'>('name');
 
   const filteredStudents = useMemo(() => {
     return students
       .filter(s => s.name.includes(searchTerm) || s.className.includes(searchTerm))
-      .filter(s => gradeFilter === '全部' || s.grade === gradeFilter)
       .sort((a, b) => sortBy === 'name' ? a.name.localeCompare(b.name) : b.birthDate.localeCompare(a.birthDate));
-  }, [students, searchTerm, gradeFilter, sortBy]);
+  }, [students, searchTerm, sortBy]);
 
   return (
     <div className="space-y-6">
       <div className="bg-white p-6 rounded-[32px] border border-slate-100 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
-        <div className="relative w-full md:w-96">
+        <div className="relative w-full">
           <input 
             type="text" 
             placeholder="搜索姓名或班级..." 
@@ -31,17 +29,6 @@ const StudentDirectoryView: React.FC<Props> = ({ students, onSelectStudent }) =>
             onChange={(e) => setSearchTerm(e.target.value)}
           />
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
-        </div>
-        <div className="flex gap-2">
-          {['全部', '小班', '中班', '大班'].map(g => (
-            <button 
-              key={g}
-              onClick={() => setGradeFilter(g)}
-              className={`px-4 py-2 rounded-xl text-xs font-black transition ${gradeFilter === g ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'bg-slate-50 text-slate-400 hover:bg-slate-100'}`}
-            >
-              {g}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -63,8 +50,20 @@ const StudentDirectoryView: React.FC<Props> = ({ students, onSelectStudent }) =>
             </div>
             <div className="space-y-2">
               <div className="flex justify-between text-xs font-bold">
-                <span className="text-slate-400">出生日期</span>
+                <span className="text-slate-400">出生年月</span>
                 <span className="text-slate-600">{student.birthDate}</span>
+              </div>
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-slate-400">年龄</span>
+                <span className="text-slate-600">{student.age ? `${student.age}岁` : '-'}</span>
+              </div>
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-slate-400">身高</span>
+                <span className="text-slate-600">{student.height ? `${student.height}cm` : '-'}</span>
+              </div>
+              <div className="flex justify-between text-xs font-bold">
+                <span className="text-slate-400">体重</span>
+                <span className="text-slate-600">{student.weight ? `${student.weight}kg` : '-'}</span>
               </div>
               <div className="pt-4 mt-2 border-t border-slate-50">
                 <button className="w-full py-2 bg-slate-50 group-hover:bg-indigo-600 group-hover:text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition">查看成长档案</button>

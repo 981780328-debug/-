@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { EvaluationStandard } from '../types';
 import { parseStandardFromContent } from '../services/geminiService';
+import { api } from '../src/api';
 
 interface Props {
   currentStandard: EvaluationStandard;
@@ -13,6 +14,8 @@ const StandardConfigView: React.FC<Props> = ({ currentStandard, onUpdate }) => {
   const [isParsing, setIsParsing] = useState(false);
   const [pastedContent, setPastedContent] = useState('');
   const [feishuUrl, setFeishuUrl] = useState('');
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const handleAIParse = async (content: string, source: string) => {
     if (!content.trim()) return;
@@ -25,6 +28,57 @@ const StandardConfigView: React.FC<Props> = ({ currentStandard, onUpdate }) => {
       alert(e.message);
     } finally {
       setIsParsing(false);
+    }
+  };
+
+  const handleBackup = async () => {
+    setIsBackingUp(true);
+    try {
+      const data = await api.maintenance.getBackup();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kidosport-backup-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      alert('备份失败，请重试');
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestore = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!confirm('警告：导入备份将清空当前所有幼儿、班级和成绩数据！此操作不可逆。确定要继续吗？')) {
+      event.target.value = '';
+      return;
+    }
+
+    setIsRestoring(true);
+    try {
+      const reader = new FileReader();
+      reader.onload = async (e) => {
+        try {
+          const data = JSON.parse(e.target?.result as string);
+          await api.maintenance.restore(data);
+          alert('数据恢复成功！系统将自动刷新。');
+          window.location.reload();
+        } catch (err) {
+          alert('解析备份文件失败，请确保文件格式正确。');
+        }
+      };
+      reader.readAsText(file);
+    } catch (e) {
+      alert('恢复失败，请重试');
+    } finally {
+      setIsRestoring(false);
+      event.target.value = '';
     }
   };
 
@@ -56,8 +110,9 @@ const StandardConfigView: React.FC<Props> = ({ currentStandard, onUpdate }) => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* 左侧：导入区 */}
-        <div className="space-y-6">
-          {importMode === 'upload' && (
+        <div className="space-y-8">
+          <div className="space-y-6">
+            {importMode === 'upload' && (
             <div className="bg-white p-10 rounded-[40px] border-4 border-dashed border-slate-100 flex flex-col items-center justify-center text-center">
                <div className="w-20 h-20 bg-emerald-50 text-emerald-500 rounded-full flex items-center justify-center mb-6">
                   <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -120,6 +175,41 @@ const StandardConfigView: React.FC<Props> = ({ currentStandard, onUpdate }) => {
                 />
              </div>
           )}
+          </div>
+
+          {/* 数据维护区 */}
+          <div className="bg-white p-10 rounded-[40px] border shadow-sm space-y-6">
+             <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-amber-50 text-amber-500 rounded-2xl flex items-center justify-center text-xl">💾</div>
+                <div>
+                   <h4 className="text-lg font-black text-slate-800">数据维护与备份</h4>
+                   <p className="text-xs text-slate-400 font-medium">定期导出数据以防意外丢失，支持全量导出为 JSON 格式</p>
+                </div>
+             </div>
+             <div className="flex gap-4">
+                <button 
+                  onClick={handleBackup}
+                  disabled={isBackingUp}
+                  className="flex-1 bg-slate-100 text-slate-600 py-4 rounded-2xl font-bold hover:bg-slate-200 transition flex items-center justify-center gap-2"
+                >
+                  {isBackingUp ? '正在导出...' : '导出全量备份数据'}
+                </button>
+                <div className="flex-1 relative">
+                  <input 
+                    type="file" 
+                    accept=".json" 
+                    onChange={handleRestore}
+                    className="absolute inset-0 opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                    disabled={isRestoring}
+                  />
+                  <button 
+                    className={`w-full h-full py-4 rounded-2xl font-bold transition flex items-center justify-center gap-2 ${isRestoring ? 'bg-slate-50 text-slate-300' : 'bg-indigo-50 text-indigo-600 hover:bg-indigo-100'}`}
+                  >
+                    {isRestoring ? '正在恢复...' : '导入备份数据'}
+                  </button>
+                </div>
+             </div>
+          </div>
         </div>
 
         {/* 右侧：预览区 */}

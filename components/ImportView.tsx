@@ -1,11 +1,15 @@
 
 import React, { useState, useRef } from 'react';
-import { Student, ObservationRecord, EvaluationStandard, Gender, Grade } from '../types';
+import * as XLSX from 'xlsx';
+import { Student, ObservationRecord, EvaluationStandard, Gender, Grade, User } from '../types';
 import { extractDataFromImage, extractDataFromVideo } from '../services/geminiService';
+import { api } from '../src/api';
 
 interface Props {
-  onImport: (students: Student[], records: ObservationRecord[]) => void;
+  onImport: (students: Student[], records: ObservationRecord[]) => void | Promise<void>;
   activeStandard: EvaluationStandard;
+  existingStudents?: Student[];
+  currentUser?: User;
 }
 
 interface ValidationError {
@@ -14,7 +18,7 @@ interface ValidationError {
   message: string;
 }
 
-const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
+const ImportView: React.FC<Props> = ({ onImport, activeStandard, existingStudents = [], currentUser }) => {
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [pastedData, setPastedData] = useState('');
   const [validationErrors, setValidationErrors] = useState<ValidationError[]>([]);
@@ -22,16 +26,77 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
   const [isScanning, setIsScanning] = useState(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const excelInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsValidating(true);
+    setImportStatus("正在解析 Excel 表格基础结构...");
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const bstr = event.target?.result;
+        const workbook = XLSX.read(bstr, { type: 'binary' });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+        
+        // 提取带表头的原始数据
+        const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+        
+        if (jsonData.length === 0) {
+          throw new Error("表格中没有检测到有效数据");
+        }
+
+        // 智能检测：如果它看起来完全符合我们的标准模板，就直接执行导入，完全跳过大模型和等待时间
+        const firstRow = jsonData[0] as any;
+        if ('姓名' in firstRow || 'name' in firstRow || '测评日期' in firstRow) {
+           const formattedData = jsonData.map((row: any) => ({
+             date: row['测评日期'] || row['date'],
+             name: row['姓名'] || row['name'],
+             birthDate: row['出生年月'] || row['birthDate'],
+             age: row['年龄'] || row['age'],
+             height: row['身高'] || row['height'],
+             weight: row['体重'] || row['weight'],
+             gender: row['性别'] || row['gender'],
+             className: row['班级'] || row['className'],
+             grade: row['年级'] || row['grade'],
+             ...row
+           }));
+           // 极速直通车
+           setTimeout(async () => {
+             await validateAndProcess(formattedData);
+             setIsValidating(false);
+           }, 500); // 加一点点延迟让状态 UI 流畅切换
+           return;
+        }
+        
+        // 我们只需将获取的数据转换为文本字符串，填充到大面积文本框中让接下来的系统校验
+        const textToPut = XLSX.utils.sheet_to_csv(worksheet, { FS: '\t' });
+        setPastedData(textToPut);
+        setImportStatus("✅ Excel 表格成功加载，由于表头无法直接匹配，请稍后点击下方校验按钮使用 AI 进行对齐导入");
+      } catch (err: any) {
+        setImportStatus(`文件解析失败：${err.message}`);
+        setIsValidating(false);
+      } finally {
+        // Clear the input allowing the same file to be selected again if needed
+        if (excelInputRef.current) excelInputRef.current.value = '';
+      }
+    };
+    // ... code above handles file load ...
+    reader.readAsBinaryString(file);
+  };
 
   const handleDownloadTemplate = () => {
-    const headers = ['姓名', '性别', '出生日期', '班级', '年级', ...activeStandard.metrics.map(m => m.label)];
-    const sample = ['王小明', '男', '2020-05-12', '小一班', '小班', ...activeStandard.metrics.map(m => m.thresholds.pass)];
-    const csvContent = "\uFEFF" + [headers.join(','), sample.join(',')].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `幼儿运动数据导入模板_${activeStandard.name}.csv`;
-    link.click();
+    const headers = ['测评日期', '姓名', '出生年月', '年龄', '身高', '体重', '性别', '班级', '年级', ...activeStandard.metrics.map(m => m.label)];
+    const sample = [new Date().toISOString().split('T')[0], '王小明', '2020-05', '5', '110', '20', '男', '小一班', '小班', ...activeStandard.metrics.map(m => m.thresholds.pass)];
+    
+    const worksheet = XLSX.utils.aoa_to_sheet([headers, sample]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "导入模板");
+    
+    XLSX.writeFile(workbook, `幼儿运动数据导入模板_${activeStandard.name}.xlsx`);
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -86,75 +151,144 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
     reader.readAsDataURL(file);
   };
 
-  const validateAndProcess = (dataRows: any[]) => {
+  const validateAndProcess = async (dataRows: any[]) => {
     const errors: ValidationError[] = [];
     const validatedStudents: Student[] = [];
     const validatedRecords: ObservationRecord[] = [];
 
     dataRows.forEach((row, index) => {
       const rowIndex = index + 1;
-      const { name, gender, birthDate, className, grade, ...metrics } = row;
+      let { date, name, birthDate, age, height, weight, gender, className, grade, ...metrics } = row;
 
       if (!name || name.trim().length < 1) return; // 忽略空行
 
-      if (name.trim().length < 2) errors.push({ row: rowIndex, field: '姓名', message: '姓名无效' });
-      if (gender !== '男' && gender !== '女') errors.push({ row: rowIndex, field: '性别', message: '性别必填(男/女)' });
+      if (name.trim().length < 2) {
+        errors.push({ row: rowIndex, field: '姓名', message: '姓名无效，至少2个字符' });
+      }
+      if (gender && gender !== '男' && gender !== '女') {
+        gender = '男'; // default if invalid
+      }
+      if (birthDate && !String(birthDate).match(/^\d{4}-\d{2}(-\d{2})?$/)) {
+        birthDate = '2020-01'; // default if invalid format, allow missing
+      }
       
       const recordMetrics: Record<string, number> = {};
       activeStandard.metrics.forEach(m => {
-        const val = metrics[m.key];
-        if (val === undefined || val === null || isNaN(Number(val))) {
-          errors.push({ row: rowIndex, field: m.label, message: `分数缺失` });
-        } else {
+        const val = metrics[m.key] || metrics[m.label] || row[m.label];
+        // 允许分数缺失，只提取有效数字
+        if (val !== undefined && val !== null && String(val).trim() !== '' && !isNaN(Number(val))) {
           recordMetrics[m.key] = Number(val);
         }
       });
 
-      if (errors.filter(e => e.row === rowIndex).length === 0) {
-        const studentId = `s-${Date.now()}-${index}`;
+      // We no longer strictly block the whole batch for one missing name. We just skip the row if the name is missing or it's a header.
+      if (!name || String(name).trim().length < 1 || String(name) === '姓名' || String(name).toLowerCase() === 'name') {
+         return; // Skip headers and empty rows silently
+      }
+
+      const studentName = String(name).trim();
+      if (studentName.length < 2) {
+         // Optionally you can log this, but let's just skip it to make it extremely bulletproof
+         return; 
+      }
+
+      // Handle Class Permission (If Teacher, force set their class. Else use the provided one or default).
+      let studentClass = className || '统一班级';
+      if (currentUser?.role === 'TEACHER' && currentUser.assignedClass) {
+          studentClass = currentUser.assignedClass;
+      }
+
+      let studentId;
+      const existingInSystem = existingStudents.find(s => s.name === studentName && s.className === studentClass);
+      const existingInBatch = validatedStudents.find(s => s.name === studentName && s.className === studentClass);
+      
+      if (existingInSystem) {
+        studentId = existingInSystem.id;
+      } else if (existingInBatch) {
+        studentId = existingInBatch.id;
+      } else {
+        studentId = `s-${Date.now()}-${index}`;
         validatedStudents.push({
           id: studentId,
-          name: name.trim(),
-          gender: gender as Gender,
-          birthDate: birthDate || '2020-01-01',
-          className: className || '待定',
-          grade: (grade as Grade) || '小班'
-        });
-        validatedRecords.push({
-          id: `r-${Date.now()}-${index}`,
-          studentId,
-          date: new Date().toISOString().split('T')[0],
-          standardId: activeStandard.id,
-          metrics: recordMetrics
+          name: studentName,
+          gender: (gender as Gender) || '男',
+          birthDate: birthDate || '2020-01',
+          className: studentClass,
+          grade: (grade as Grade) || '小班',
+          age: age && !isNaN(Number(age)) ? Number(age) : undefined,
+          height: height && !isNaN(Number(height)) ? Number(height) : undefined,
+          weight: weight && !isNaN(Number(weight)) ? Number(weight) : undefined
         });
       }
+
+      let recordDate = date;
+      if (!recordDate || !String(recordDate).match(/^\d{4}-\d{2}-\d{2}$/)) {
+         recordDate = new Date().toISOString().split('T')[0];
+      }
+
+      validatedRecords.push({
+        id: `r-${Date.now()}-${index}`,
+        studentId,
+        date: recordDate,
+        standardId: activeStandard.id,
+        metrics: recordMetrics
+      });
     });
 
-    if (errors.length > 0) {
-      setValidationErrors(errors);
-    } else {
+    if (validatedRecords.length > 0) {
       setValidationErrors([]);
-      onImport(validatedStudents, validatedRecords);
-      setImportStatus(`成功通过校验并导入 ${validatedStudents.length} 条记录`);
-      setPastedData('');
+      try {
+        await onImport(validatedStudents, validatedRecords);
+        // Let user know how many were successful
+        let successMsg = `成功导入 ${validatedRecords.length} 条测评记录。`;
+        if (dataRows.length > validatedRecords.length) {
+           successMsg += ` (自动过滤了 ${dataRows.length - validatedRecords.length} 行空白或非数据行)`;
+        }
+        setImportStatus(successMsg);
+        setPastedData('');
+      } catch (e: any) {
+         setValidationErrors([{ row: 0, field: '数据存入服务器失败', message: String(e.message || e) }]);
+         setImportStatus(null);
+      }
+    } else {
+      setValidationErrors([{ row: 0, field: '数据内容', message: '未能从您提供的数据中找到任何包含姓名的有效幼儿记录，请检查格式' }]);
     }
   };
 
-  const handleManualImport = () => {
+  const handleManualImport = async () => {
     if (!pastedData.trim()) return;
     setIsValidating(true);
+    setImportStatus("正使用 AI 深度解析并格式化您的数据...");
     try {
-      const lines = pastedData.trim().split('\n');
-      const dataRows = lines.map(line => {
-        const parts = line.split(/[\t,，\s]+/);
-        if (parts.length < 2) return null;
-        const row: any = { name: parts[0], gender: parts[1], birthDate: parts[2], className: parts[3], grade: parts[4] };
-        activeStandard.metrics.forEach((m, idx) => { row[m.key] = parts[5 + idx]; });
-        return row;
-      }).filter(Boolean);
-      validateAndProcess(dataRows);
+      const prompt = `
+您是一个专业的数据清洗引擎。请解析用户提供的所有信息，将其转化为结构化数据。即使缺少某些列，也要尽力对齐。
+当前测评系统包含以下各项评价指标：${activeStandard.metrics.map(m => m.label).join(', ')}
+
+请提取以下列信息（如果缺失则留空串或省略）：
+姓名、出生年月（YYYY-MM）、年龄、身高、体重、性别、班级、年级，以及各项评价指标的分数（只提取数字）。
+
+将这批数据以严格的 JSON 数组形式返回，结构示例：
+[
+  { "name": "张三", "gender": "男", "className": "小一班", "grade": "小班", "birthDate": "2020-01", "age": 5, "height": 110, "weight": 20, "10M折返跑": 8.5, ... }
+]
+
+需要解析的输入文本：
+${pastedData}
+`;
+      const aiResponse = await api.ai.generate(prompt, 'json');
+      // Clean up markdown block if AI includes it
+      let jsonStr = aiResponse.text.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const dataRows = JSON.parse(jsonStr);
+      
+      if (!Array.isArray(dataRows)) {
+         throw new Error("Invalid format");
+      }
+      
+      await validateAndProcess(dataRows);
     } catch (e) {
-      setValidationErrors([{ row: 0, field: '解析', message: '格式错误' }]);
+      console.error("Manual Import AI Error:", e);
+      setValidationErrors([{ row: 0, field: '解析格式', message: '数据极度不规则或AI服务遇到问题，请规范数据格式或稍后重试' }]);
+      setImportStatus(null);
     } finally {
       setIsValidating(false);
     }
@@ -186,10 +320,18 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
            <input type="file" ref={videoInputRef} hidden accept="video/mp4,video/quicktime,video/x-msvideo" onChange={handleVideoUpload} />
            <button 
              onClick={handleDownloadTemplate}
-             className="bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-6 py-4 rounded-2xl font-black border border-white/20 transition text-sm"
+             className="bg-white/20 hover:bg-white/30 backdrop-blur-md text-white px-6 py-4 rounded-2xl font-black border border-white/20 transition text-sm flex items-center justify-center min-w-[200px]"
            >
-             下载模板
+             下载填报模板
            </button>
+           <button 
+             onClick={() => excelInputRef.current?.click()}
+             className="bg-teal-500 text-white px-6 py-4 rounded-2xl font-black shadow-lg hover:bg-teal-600 transition flex items-center gap-2 text-sm ml-auto"
+           >
+             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h2"/><path d="M8 17h2"/><path d="M14 13h2"/><path d="M14 17h2"/></svg>
+             选择 Excel 上传
+           </button>
+           <input type="file" ref={excelInputRef} hidden accept=".xlsx, .xls, .csv" onChange={handleFileUpload} />
         </div>
         <div className="absolute top-0 right-0 p-10 opacity-10 pointer-events-none">
            <svg width="200" height="200" viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
@@ -227,7 +369,7 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
           )}
           <textarea 
             className="w-full h-56 p-6 bg-slate-50 rounded-3xl border-none focus:ring-2 focus:ring-indigo-500 outline-none transition font-mono text-sm leading-relaxed"
-            placeholder={`支持图片及视频自动识别。或手动粘贴数据：&#10;张小五  男  2020-01-01  小一班  小班  ${activeStandard.metrics.map(m => m.thresholds.pass).join('  ')}`}
+            placeholder={`支持图片及视频自动识别。或手动粘贴数据：&#10;2026-03-30  张小五  2020-01  5  110  20  男  小一班  小班  ${activeStandard.metrics.map(m => m.thresholds.pass).join('  ')}`}
             value={pastedData}
             onChange={(e) => setPastedData(e.target.value)}
           />
@@ -271,7 +413,9 @@ const ImportView: React.FC<Props> = ({ onImport, activeStandard }) => {
            <div className="w-16 h-16 bg-indigo-500 rounded-3xl flex items-center justify-center text-white text-3xl shadow-lg shadow-indigo-200">✨</div>
            <div className="flex-1">
               <p className="font-black text-2xl tracking-tight">{importStatus}</p>
-              <p className="text-indigo-600 font-medium">AI 已自动匹配表头或视频动作。您可以修改预览区文本，确认无误后点击下方按钮提交。</p>
+              {!importStatus.includes('成功导入') && (
+                <p className="text-indigo-600 font-medium mt-2">AI 已经准备好了数据，现在您可以随意修改预览区文本，或者直接点击上方的深色按钮完成最终校验并提交录入。</p>
+              )}
            </div>
         </div>
       )}
